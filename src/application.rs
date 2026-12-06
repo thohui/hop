@@ -16,22 +16,23 @@ const EMPTY_LOCALES: [&str; 0] = [];
 #[derive(Clone)]
 pub struct Application {
     pub name: SharedString,
+    /// Icon identifier, from the .desktop file
+    pub icon_name: Option<Arc<str>>,
+    /// Resolved icon path
     pub icon: Option<Arc<Path>>,
     pub exec: Arc<[String]>,
 }
 
 impl Application {
-    fn new(entry: &DesktopEntry, icon_theme: Option<&str>) -> Option<Self> {
+    fn new(entry: &DesktopEntry) -> Option<Self> {
         Some(Self {
             name: entry
                 .name(&EMPTY_LOCALES)
                 .map(|name| name.into_owned())
                 .unwrap_or_else(|| entry.appid.clone())
                 .into(),
-            icon: entry
-                .icon()
-                .and_then(|icon| find_icon(icon, icon_theme))
-                .map(Arc::from),
+            icon_name: entry.icon().map(Arc::from),
+            icon: None,
             exec: entry.parse_exec().ok()?.into(),
         })
     }
@@ -52,7 +53,6 @@ impl Application {
 
 pub fn load_applications() -> Vec<Application> {
     let locales = get_languages_from_env();
-    let icon_theme = freedesktop_icons::default_theme_gtk();
 
     let mut applications: Vec<Application> = freedesktop_desktop_entry::desktop_entries(&locales)
         .iter()
@@ -63,7 +63,7 @@ pub fn load_applications() -> Vec<Application> {
                 && entry.exec().is_some()
                 && !entry.terminal()
         })
-        .filter_map(|entry| Application::new(entry, icon_theme.as_deref()))
+        .filter_map(Application::new)
         .collect();
 
     applications.sort_by_cached_key(|app| app.name.to_lowercase());
@@ -94,6 +94,22 @@ fn rank_application(name: &str, query: &str) -> Option<u8> {
     } else {
         None
     }
+}
+
+pub fn resolve_icons(applications: &[Application]) -> Vec<Application> {
+    let theme = freedesktop_icons::default_theme_gtk();
+    applications
+        .iter()
+        .cloned()
+        .map(|mut app| {
+            app.icon = app
+                .icon_name
+                .as_deref()
+                .and_then(|name| find_icon(name, theme.as_deref()))
+                .map(Arc::from);
+            app
+        })
+        .collect()
 }
 
 fn find_icon(icon: &str, theme: Option<&str>) -> Option<PathBuf> {

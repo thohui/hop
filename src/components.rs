@@ -69,9 +69,14 @@ impl RenderOnce for ApplicationRow {
             .px_3()
             .when(self.selected, |row| row.bg(theme::SURFACE))
             .hover(|style| style.bg(theme::SURFACE))
-            .when_some(self.application.icon, |row, icon| {
-                row.child(img(icon).size(px(ICON_SIZE)))
-            })
+            .child(
+                div()
+                    .flex_none()
+                    .size(px(ICON_SIZE))
+                    .when_some(self.application.icon, |slot, icon| {
+                        slot.child(img(icon).size_full())
+                    }),
+            )
             .child(div().text_base().child(self.application.name))
     }
 }

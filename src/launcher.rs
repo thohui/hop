@@ -3,7 +3,7 @@ use std::sync::Arc;
 use gpui::{Context, FocusHandle, KeyDownEvent, ScrollHandle, Window, div, prelude::*};
 
 use crate::{
-    application::{Application, search_applications},
+    application::{Application, resolve_icons, search_applications},
     components::{ApplicationList, ROW_HEIGHT, SearchBar},
     theme,
 };
@@ -27,6 +27,22 @@ pub struct Launcher {
 
 impl Launcher {
     pub fn new(applications: Arc<Vec<Application>>, cx: &mut Context<Self>) -> Self {
+        let without_icons = applications.clone();
+
+        // load icons in the background to speed up the render process.
+        cx.spawn(async move |this, cx| {
+            let with_icons = cx
+                .background_executor()
+                .spawn(async move { resolve_icons(&without_icons) })
+                .await;
+            this.update(cx, |this, cx| {
+                this.applications = Arc::new(with_icons);
+                this.filtered = search_applications(&this.applications, &this.query);
+                cx.notify();
+            })
+        })
+        .detach();
+
         let filtered = search_applications(&applications, "");
         Self {
             applications,
