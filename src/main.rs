@@ -29,9 +29,9 @@ fn main() {
             WindowOptions {
                 titlebar: None,
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                app_id: Some("launcher".into()),
+                app_id: Some("hop".into()),
                 kind: WindowKind::LayerShell(LayerShellOptions {
-                    namespace: "launcher".into(),
+                    namespace: "hop".into(),
                     layer: Layer::Overlay,
                     anchor: Anchor::empty(), // center on screen
                     keyboard_interactivity: KeyboardInteractivity::Exclusive, // take all keyboard input when opened
