@@ -1,6 +1,9 @@
 use std::sync::Arc;
 
-use gpui::{Context, FocusHandle, KeyDownEvent, ScrollHandle, Window, div, prelude::*};
+use gpui::{
+    Context, FocusHandle, KeyDownEvent, ScrollStrategy, UniformListScrollHandle, Window, div,
+    prelude::*,
+};
 
 use crate::{
     application::{Application, resolve_icons, search_applications},
@@ -19,9 +22,9 @@ pub fn window_height(application_count: usize) -> f32 {
 pub struct Launcher {
     applications: Arc<Vec<Application>>,
     query: String,
-    filtered: Vec<Application>,
+    filtered: Arc<[Application]>,
     selected: usize,
-    scroll_handle: ScrollHandle,
+    scroll_handle: UniformListScrollHandle,
     focus_handle: FocusHandle,
 }
 
@@ -49,14 +52,15 @@ impl Launcher {
             query: String::new(),
             filtered,
             selected: 0,
-            scroll_handle: ScrollHandle::new(),
+            scroll_handle: UniformListScrollHandle::new(),
             focus_handle: cx.focus_handle(),
         }
     }
 
     fn select(&mut self, ix: usize) {
         self.selected = ix;
-        self.scroll_handle.scroll_to_item(ix);
+        self.scroll_handle
+            .scroll_to_item(ix, ScrollStrategy::Nearest);
     }
 
     fn on_query_changed(&mut self) {

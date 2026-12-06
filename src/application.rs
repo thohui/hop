@@ -6,7 +6,7 @@ use std::{
 };
 
 use anyhow::Context;
-use freedesktop_desktop_entry::{DesktopEntry, get_languages_from_env};
+use freedesktop_desktop_entry::DesktopEntry;
 use gpui::{App, RenderImage, SharedString};
 use image::{Frame, RgbaImage};
 use resvg::{
@@ -59,9 +59,7 @@ impl Application {
 }
 
 pub fn load_applications() -> Vec<Application> {
-    let locales = get_languages_from_env();
-
-    let mut applications: Vec<Application> = freedesktop_desktop_entry::desktop_entries(&locales)
+    let mut applications: Vec<Application> = freedesktop_desktop_entry::desktop_entries(&[])
         .iter()
         .filter(|entry| {
             entry.type_() == Some("Application")
@@ -77,7 +75,7 @@ pub fn load_applications() -> Vec<Application> {
     applications
 }
 
-pub fn search_applications(applications: &[Application], query: &str) -> Vec<Application> {
+pub fn search_applications(applications: &[Application], query: &str) -> Arc<[Application]> {
     let query = query.to_lowercase();
     let mut matches: Vec<(u8, &Application)> = applications
         .iter()

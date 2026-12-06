@@ -1,4 +1,8 @@
-use gpui::{App, ScrollHandle, SharedString, Window, div, img, prelude::*, px};
+use std::sync::Arc;
+
+use gpui::{
+    App, SharedString, UniformListScrollHandle, Window, div, img, prelude::*, px, uniform_list,
+};
 
 use crate::{application::Application, theme};
 
@@ -7,16 +11,16 @@ pub const ICON_SIZE: f32 = 16.0;
 
 #[derive(IntoElement)]
 pub struct ApplicationList {
-    applications: Vec<Application>,
+    applications: Arc<[Application]>,
     selected: usize,
-    scroll_handle: ScrollHandle,
+    scroll_handle: UniformListScrollHandle,
 }
 
 impl ApplicationList {
     pub fn new(
-        applications: Vec<Application>,
+        applications: Arc<[Application]>,
         selected: usize,
-        scroll_handle: ScrollHandle,
+        scroll_handle: UniformListScrollHandle,
     ) -> Self {
         Self {
             applications,
@@ -28,25 +32,26 @@ impl ApplicationList {
 
 impl RenderOnce for ApplicationList {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        div()
-            .id("application-list")
-            .w_full()
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll_handle)
-            .flex()
-            .flex_col()
-            .children(
-                self.applications
-                    .into_iter()
-                    .enumerate()
-                    .map(|(id, application)| ApplicationRow {
+        let applications = self.applications;
+        let selected = self.selected;
+
+        uniform_list(
+            "application-list",
+            applications.len(),
+            move |range, _window, _cx| {
+                range
+                    .map(|id| ApplicationRow {
                         id,
-                        application,
-                        selected: id == self.selected,
-                    }),
-            )
+                        application: applications[id].clone(),
+                        selected: id == selected,
+                    })
+                    .collect()
+            },
+        )
+        .track_scroll(&self.scroll_handle)
+        .w_full()
+        .flex_1()
+        .min_h_0()
     }
 }
 
@@ -62,7 +67,7 @@ impl RenderOnce for ApplicationRow {
         div()
             .id(self.id)
             .flex()
-            .flex_none()
+            .w_full()
             .items_center()
             .gap_2()
             .h(px(ROW_HEIGHT))
