@@ -1,52 +1,64 @@
-use std::sync::Arc;
+use gpui::{App, ScrollHandle, SharedString, Window, div, img, prelude::*, px};
 
-use gpui::{App, SharedString, Window, div, img, prelude::*, px, rgb};
-
-use crate::program::Program;
+use crate::{application::Application, theme};
 
 pub const ROW_HEIGHT: f32 = 32.0;
 pub const ICON_SIZE: f32 = 16.0;
 
 #[derive(IntoElement)]
-pub struct ProgramList {
-    programs: Arc<Vec<Program>>,
+pub struct ApplicationList {
+    applications: Vec<Application>,
+    selected: usize,
+    scroll_handle: ScrollHandle,
 }
 
-impl ProgramList {
-    pub fn new(programs: Arc<Vec<Program>>) -> Self {
-        Self { programs }
+impl ApplicationList {
+    pub fn new(
+        applications: Vec<Application>,
+        selected: usize,
+        scroll_handle: ScrollHandle,
+    ) -> Self {
+        Self {
+            applications,
+            selected,
+            scroll_handle,
+        }
     }
 }
 
-impl RenderOnce for ProgramList {
+impl RenderOnce for ApplicationList {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         div()
-            .id("program-list")
-            .size_full()
+            .id("application-list")
+            .w_full()
+            .flex_1()
+            .min_h_0()
             .overflow_y_scroll()
+            .track_scroll(&self.scroll_handle)
             .flex()
             .flex_col()
             .children(
-                self.programs
-                    .iter()
+                self.applications
+                    .into_iter()
                     .enumerate()
-                    .map(|(id, program)| ProgramRow {
+                    .map(|(id, application)| ApplicationRow {
                         id,
-                        program: program.clone(),
+                        application,
+                        selected: id == self.selected,
                     }),
             )
     }
 }
 
 #[derive(IntoElement)]
-pub struct ProgramRow {
+pub struct ApplicationRow {
     id: usize,
-    program: Program,
+    application: Application,
+    selected: bool,
 }
 
-impl RenderOnce for ProgramRow {
+impl RenderOnce for ApplicationRow {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        let exec = self.program.exec.clone();
         div()
             .id(self.id)
             .flex()
@@ -55,30 +67,23 @@ impl RenderOnce for ProgramRow {
             .gap_2()
             .h(px(ROW_HEIGHT))
             .px_3()
-            .hover(|style| style.bg(rgb(0x2a2a2a)))
-            .when_some(self.program.icon, |row, icon| {
+            .when(self.selected, |row| row.bg(theme::SURFACE))
+            .hover(|style| style.bg(theme::SURFACE))
+            .when_some(self.application.icon, |row, icon| {
                 row.child(img(icon).size(px(ICON_SIZE)))
             })
-            .child(div().text_base().child(self.program.name))
-            .on_click(move |_, _, app| {
-                if let Err(e) = crate::run_executable(&exec) {
-                    println!("error: {}", e);
-                }
-                app.quit();
-            })
+            .child(div().text_base().child(self.application.name))
     }
 }
 
 #[derive(IntoElement)]
 pub struct SearchBar {
-    input: SharedString,
+    query: SharedString,
 }
 
 impl SearchBar {
-    pub fn new() -> Self {
-        Self {
-            input: SharedString::new(""),
-        }
+    pub fn new(query: SharedString) -> Self {
+        Self { query }
     }
 }
 
@@ -86,9 +91,10 @@ const PLACEHOLDER: SharedString = SharedString::new_static("Search...");
 
 impl RenderOnce for SearchBar {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let text = match (self.input.len(), self.input) {
-            (0, _) => PLACEHOLDER,
-            (_, text) => text,
+        let text = if self.query.is_empty() {
+            PLACEHOLDER
+        } else {
+            self.query
         };
         div()
             .flex()
@@ -98,7 +104,7 @@ impl RenderOnce for SearchBar {
             .h(px(ROW_HEIGHT))
             .px_3()
             .border_b_1()
-            .border_color(rgb(0x2a2a2a))
-            .child(div().text_color(rgb(0x888888)).child(text))
+            .border_color(theme::SURFACE)
+            .child(div().child(text))
     }
 }

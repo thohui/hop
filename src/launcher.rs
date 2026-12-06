@@ -1,31 +1,51 @@
 use std::sync::Arc;
 
-use gpui::{Context, FocusHandle, KeyDownEvent, Window, div, prelude::*, rgb};
+use gpui::{Context, FocusHandle, KeyDownEvent, ScrollHandle, Window, div, prelude::*};
 
 use crate::{
-    components::{ProgramList, ROW_HEIGHT, SearchBar},
-    program::Program,
+    application::{Application, search_applications},
+    components::{ApplicationList, ROW_HEIGHT, SearchBar},
+    theme,
 };
 
 pub const WINDOW_WIDTH: f32 = 450.0;
 const VISIBLE_ROWS: f32 = 9.5;
 pub const MAX_WINDOW_HEIGHT: f32 = ROW_HEIGHT * VISIBLE_ROWS;
 
-pub fn window_height(program_count: usize) -> f32 {
-    (program_count as f32 * ROW_HEIGHT).min(MAX_WINDOW_HEIGHT)
+pub fn window_height(application_count: usize) -> f32 {
+    ROW_HEIGHT + (application_count as f32 * ROW_HEIGHT).min(MAX_WINDOW_HEIGHT)
 }
 
 pub struct Launcher {
-    programs: Arc<Vec<Program>>,
+    applications: Arc<Vec<Application>>,
+    query: String,
+    filtered: Vec<Application>,
+    selected: usize,
+    scroll_handle: ScrollHandle,
     focus_handle: FocusHandle,
 }
 
 impl Launcher {
-    pub fn new(programs: Arc<Vec<Program>>, cx: &mut Context<Self>) -> Self {
+    pub fn new(applications: Arc<Vec<Application>>, cx: &mut Context<Self>) -> Self {
+        let filtered = search_applications(&applications, "");
         Self {
-            programs,
+            applications,
+            query: String::new(),
+            filtered,
+            selected: 0,
+            scroll_handle: ScrollHandle::new(),
             focus_handle: cx.focus_handle(),
         }
+    }
+
+    fn select(&mut self, ix: usize) {
+        self.selected = ix;
+        self.scroll_handle.scroll_to_item(ix);
+    }
+
+    fn on_query_changed(&mut self) {
+        self.filtered = search_applications(&self.applications, &self.query);
+        self.select(0);
     }
 
     pub fn focus_handle(&self) -> &FocusHandle {
@@ -34,18 +54,87 @@ impl Launcher {
 }
 
 impl Render for Launcher {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .size_full()
-            .bg(rgb(0x1e1e1e))
-            .text_color(rgb(0xffffff))
+            .flex()
+            .flex_col()
+            .bg(theme::BACKGROUND)
+            .text_color(theme::TEXT)
             .track_focus(&self.focus_handle)
-            .on_key_down(|event: &KeyDownEvent, _window, cx| {
-                if event.keystroke.key == "escape" {
-                    cx.quit();
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
+                let Some(action) = LauncherAction::from_event(event) else {
+                    return;
+                };
+                match action {
+                    LauncherAction::Exit => return cx.quit(),
+                    LauncherAction::Up => this.select(this.selected.saturating_sub(1)),
+                    LauncherAction::Down => {
+                        let last = this.filtered.len().saturating_sub(1);
+                        this.select((this.selected + 1).min(last));
+                    }
+                    LauncherAction::Execute => {
+                        if let Some(application) = this.filtered.get(this.selected) {
+                            if let Err(e) = application.launch(cx) {
+                                println!("error: {}", e);
+                            }
+                            cx.quit();
+                        }
+                        return;
+                    }
+                    LauncherAction::Backspace => {
+                        this.query.pop();
+                        this.on_query_changed();
+                    }
+                    LauncherAction::InsertCharacter(ch) => {
+                        this.query.push_str(ch);
+                        this.on_query_changed();
+                    }
                 }
-            })
-            .child(SearchBar::new())
-            .child(ProgramList::new(self.programs.clone()))
+                cx.notify();
+            }))
+            .child(SearchBar::new(self.query.clone().into()))
+            .child(ApplicationList::new(
+                self.filtered.clone(),
+                self.selected,
+                self.scroll_handle.clone(),
+            ))
+    }
+}
+
+pub enum LauncherAction<'a> {
+    Up,
+    Down,
+    Execute,
+    Exit,
+    Backspace,
+    InsertCharacter(&'a str),
+}
+
+impl<'a> LauncherAction<'a> {
+    pub fn from_event(event: &'a gpui::KeyDownEvent) -> Option<Self> {
+        match event.keystroke.key.as_str() {
+            "escape" => return Some(Self::Exit),
+            "up" => return Some(Self::Up),
+            "down" => return Some(Self::Down),
+            "enter" => return Some(Self::Execute),
+            "backspace" => return Some(Self::Backspace),
+            _ => {}
+        };
+
+        // vim keybindings
+        if event.keystroke.modifiers.control && event.keystroke.key.as_str() == "k" {
+            return Some(Self::Up);
+        }
+
+        if event.keystroke.modifiers.control && event.keystroke.key.as_str() == "j" {
+            return Some(Self::Down);
+        }
+
+        if let Some(key_char) = &event.keystroke.key_char {
+            return Some(Self::InsertCharacter(key_char));
+        };
+
+        None
     }
 }

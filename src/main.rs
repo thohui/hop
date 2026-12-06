@@ -1,11 +1,5 @@
-use std::{
-    os::unix::process::CommandExt,
-    process::{Command, Stdio},
-};
-
 use std::sync::Arc;
 
-use anyhow::Context;
 use gpui::{
     App, Bounds, WindowBounds, WindowKind, WindowOptions,
     layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions},
@@ -17,18 +11,20 @@ use gpui_platform::application;
 
 use crate::launcher::{Launcher, WINDOW_WIDTH, window_height};
 
+mod application;
 mod components;
 mod launcher;
-mod program;
+mod theme;
 
 fn main() {
-    let programs = Arc::new(program::load_programs());
+    let applications = Arc::new(application::load_applications());
 
     application().run(move |cx: &mut App| {
         let bounds = Bounds {
             origin: point(px(0.), px(0.)),
-            size: size(px(WINDOW_WIDTH), px(window_height(programs.len()))),
+            size: size(px(WINDOW_WIDTH), px(window_height(applications.len()))),
         };
+
         cx.open_window(
             WindowOptions {
                 titlebar: None,
@@ -46,7 +42,7 @@ fn main() {
             },
             |window, cx| {
                 cx.new(|cx| {
-                    let launcher = Launcher::new(programs, cx);
+                    let launcher = Launcher::new(applications, cx);
                     window.focus(launcher.focus_handle(), cx);
                     launcher
                 })
@@ -54,16 +50,4 @@ fn main() {
         )
         .detach_and_log_err(cx);
     });
-}
-
-pub fn run_executable(exec: &[String]) -> anyhow::Result<()> {
-    let (program, args) = exec.split_first().context("empty exec")?;
-    Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0) // own process group
-        .spawn()?;
-    Ok(())
 }
