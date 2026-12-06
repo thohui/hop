@@ -1,4 +1,5 @@
 use std::{
+    cmp::Reverse,
     os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -14,12 +15,19 @@ use resvg::{
     usvg,
 };
 
-use crate::components::ICON_SIZE;
+use crate::{
+    components::ICON_SIZE,
+    history::{self, LaunchHistory},
+};
 
 const EMPTY_LOCALES: [&str; 0] = [];
 
 #[derive(Clone)]
 pub struct Application {
+    /// Desktop entry id
+    pub id: Arc<str>,
+    /// Launch count
+    pub launches: u32,
     /// Application name
     pub name: SharedString,
     /// Icon identifier
@@ -31,8 +39,10 @@ pub struct Application {
 }
 
 impl Application {
-    fn new(entry: &DesktopEntry) -> Option<Self> {
+    fn new(entry: &DesktopEntry, history: &LaunchHistory) -> Option<Self> {
         Some(Self {
+            id: entry.appid.as_str().into(),
+            launches: history.get(&entry.appid).copied().unwrap_or(0),
             name: entry
                 .name(&EMPTY_LOCALES)
                 .map(|name| name.into_owned())
@@ -53,12 +63,16 @@ impl Application {
             .stderr(Stdio::null())
             .process_group(0) // own process group
             .spawn()?;
+        if let Err(e) = history::increment_launch_count(&self.id) {
+            eprintln!("failed to record launch: {e}");
+        }
         cx.quit();
         Ok(())
     }
 }
 
 pub fn load_applications() -> Vec<Application> {
+    let history = history::load();
     let mut applications: Vec<Application> = freedesktop_desktop_entry::desktop_entries(&[])
         .iter()
         .filter(|entry| {
@@ -68,7 +82,7 @@ pub fn load_applications() -> Vec<Application> {
                 && entry.exec().is_some()
                 && !entry.terminal()
         })
-        .filter_map(Application::new)
+        .filter_map(|entry| Application::new(entry, &history))
         .collect();
 
     applications.sort_by_cached_key(|app| app.name.to_lowercase());
@@ -81,7 +95,7 @@ pub fn search_applications(applications: &[Application], query: &str) -> Arc<[Ap
         .iter()
         .filter_map(|app| rank_application(&app.name, &query).map(|r| (r, app)))
         .collect();
-    matches.sort_by_key(|(rank, _)| *rank);
+    matches.sort_by_key(|(rank, app)| (*rank, Reverse(app.launches)));
     matches
         .into_iter()
         .map(|(_, application)| application.clone())
