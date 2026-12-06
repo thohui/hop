@@ -7,7 +7,12 @@ use std::{
 
 use anyhow::Context;
 use freedesktop_desktop_entry::{DesktopEntry, get_languages_from_env};
-use gpui::{App, SharedString};
+use gpui::{App, RenderImage, SharedString};
+use image::{Frame, RgbaImage};
+use resvg::{
+    tiny_skia::{IntSize, Pixmap, Transform},
+    usvg,
+};
 
 use crate::components::ICON_SIZE;
 
@@ -15,11 +20,13 @@ const EMPTY_LOCALES: [&str; 0] = [];
 
 #[derive(Clone)]
 pub struct Application {
+    /// Application name
     pub name: SharedString,
-    /// Icon identifier, from the .desktop file
+    /// Icon identifier
     pub icon_name: Option<Arc<str>>,
-    /// Resolved icon path
-    pub icon: Option<Arc<Path>>,
+    /// Icon decoded at display size
+    pub icon: Option<Arc<RenderImage>>,
+    /// Executable arguments
     pub exec: Arc<[String]>,
 }
 
@@ -106,10 +113,47 @@ pub fn resolve_icons(applications: &[Application]) -> Vec<Application> {
                 .icon_name
                 .as_deref()
                 .and_then(|name| find_icon(name, theme.as_deref()))
-                .map(Arc::from);
+                .and_then(|path| load_icon(&path));
             app
         })
         .collect()
+}
+
+const ICON_PIXELS: u32 = ICON_SIZE as u32 * 2;
+
+fn load_icon(path: &Path) -> Option<Arc<RenderImage>> {
+    let mut image = if path.extension().is_some_and(|ext| ext == "svg") {
+        rasterize_svg(path)?
+    } else {
+        image::open(path)
+            .ok()?
+            .thumbnail(ICON_PIXELS, ICON_PIXELS)
+            .into_rgba8()
+    };
+    // gpui expects BGRA, so we have to convert it
+    image.pixels_mut().for_each(|p| p.0.swap(0, 2));
+    Some(Arc::new(RenderImage::new([Frame::new(image)])))
+}
+
+/// Load and transform a `.svg` image to the defined pixel sizing.
+fn rasterize_svg(path: &Path) -> Option<RgbaImage> {
+    let tree = usvg::Tree::from_data(&std::fs::read(path).ok()?, &Default::default()).ok()?;
+    let size = tree
+        .size()
+        .to_int_size()
+        .scale_to(IntSize::from_wh(ICON_PIXELS, ICON_PIXELS)?);
+    let mut pixmap = Pixmap::new(size.width(), size.height())?;
+    let scale = size.width() as f32 / tree.size().width();
+    resvg::render(
+        &tree,
+        Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
+    let pixels = pixmap.pixels().iter().flat_map(|p| {
+        let c = p.demultiply();
+        [c.red(), c.green(), c.blue(), c.alpha()]
+    });
+    RgbaImage::from_raw(size.width(), size.height(), pixels.collect())
 }
 
 fn find_icon(icon: &str, theme: Option<&str>) -> Option<PathBuf> {
