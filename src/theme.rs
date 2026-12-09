@@ -1,4 +1,4 @@
-use gpui::Rgba;
+use iced::Color as Rgba;
 
 pub const BACKGROUND: Rgba = hex(0x1e1e1e);
 pub const SURFACE: Rgba = hex(0x2a2a2a);

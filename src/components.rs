@@ -1,21 +1,22 @@
-use std::{rc::Rc, sync::Arc};
+use std::sync::Arc;
 
-use gpui::{
-    App, SharedString, UniformListScrollHandle, Window, div, img, prelude::*, px, uniform_list,
+use iced::{
+    Background, Element, Length,
+    alignment::Vertical,
+    widget::{Id, button, column, container, image, row, scrollable, space, text},
 };
 
-use crate::{application::Application, theme};
+use crate::{application::Application, launcher::Message, theme};
 
 pub const ROW_HEIGHT: f32 = 32.0;
 pub const ICON_SIZE: f32 = 16.0;
 
-pub type OnRowClick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+pub type OnRowClick = fn(usize) -> Message;
 
-#[derive(IntoElement)]
 pub struct ApplicationList {
     applications: Arc<[Application]>,
     selected: usize,
-    scroll_handle: UniformListScrollHandle,
+    scroll_id: Id,
     on_click: OnRowClick,
 }
 
@@ -23,46 +24,42 @@ impl ApplicationList {
     pub fn new(
         applications: Arc<[Application]>,
         selected: usize,
-        scroll_handle: UniformListScrollHandle,
+        scroll_id: Id,
         on_click: OnRowClick,
     ) -> Self {
         Self {
             applications,
             selected,
-            scroll_handle,
+            scroll_id,
             on_click,
         }
     }
 }
 
-impl RenderOnce for ApplicationList {
-    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        let applications = self.applications;
-        let selected = self.selected;
-        let on_click = self.on_click;
+impl<'a> From<ApplicationList> for Element<'a, Message> {
+    fn from(list: ApplicationList) -> Self {
+        let rows = list.applications.iter().enumerate().map(|(id, application)| {
+            ApplicationRow {
+                id,
+                application: application.clone(),
+                selected: id == list.selected,
+                on_click: list.on_click,
+            }
+            .into()
+        });
 
-        uniform_list(
-            "application-list",
-            applications.len(),
-            move |range, _window, _cx| {
-                range
-                    .map(|id| ApplicationRow {
-                        id,
-                        application: applications[id].clone(),
-                        selected: id == selected,
-                        on_click: on_click.clone(),
-                    })
-                    .collect()
-            },
-        )
-        .track_scroll(&self.scroll_handle)
-        .w_full()
-        .flex_1()
-        .min_h_0()
+        scrollable(column(rows))
+            .id(list.scroll_id)
+            .on_scroll(Message::Scrolled)
+            .direction(scrollable::Direction::Vertical(
+                scrollable::Scrollbar::new().width(0).scroller_width(0),
+            ))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
     }
 }
 
-#[derive(IntoElement)]
 pub struct ApplicationRow {
     id: usize,
     application: Application,
@@ -70,63 +67,65 @@ pub struct ApplicationRow {
     on_click: OnRowClick,
 }
 
-impl RenderOnce for ApplicationRow {
-    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        let id = self.id;
-        let on_click = self.on_click;
+impl<'a> From<ApplicationRow> for Element<'a, Message> {
+    fn from(row_: ApplicationRow) -> Self {
+        let selected = row_.selected;
+        let icon: Element<'a, Message> = match row_.application.icon {
+            Some(icon) => image(icon).width(ICON_SIZE).height(ICON_SIZE).into(),
+            None => space().width(ICON_SIZE).height(ICON_SIZE).into(),
+        };
 
-        div()
-            .id(id)
-            .flex()
-            .w_full()
-            .items_center()
-            .gap_2()
-            .h(px(ROW_HEIGHT))
-            .px_3()
-            .when(self.selected, |row| row.bg(theme::SURFACE))
-            .hover(|style| style.bg(theme::SURFACE))
-            .on_click(move |_, window, cx| on_click(id, window, cx))
-            .child(
-                div()
-                    .flex_none()
-                    .size(px(ICON_SIZE))
-                    .when_some(self.application.icon, |slot, icon| {
-                        slot.child(img(icon).size_full())
-                    }),
-            )
-            .child(div().text_base().child(self.application.name))
+        button(
+            row![icon, text(row_.application.name.to_string())]
+                .spacing(8)
+                .height(Length::Fill)
+                .align_y(Vertical::Center),
+        )
+        .on_press((row_.on_click)(row_.id))
+        .width(Length::Fill)
+        .height(ROW_HEIGHT)
+        .padding([0, 12])
+        .style(move |_, status| button::Style {
+            background: (selected || status == button::Status::Hovered)
+                .then_some(Background::Color(theme::SURFACE)),
+            text_color: theme::TEXT,
+            ..Default::default()
+        })
+        .into()
     }
 }
 
-#[derive(IntoElement)]
 pub struct SearchBar {
-    query: SharedString,
+    query: String,
 }
 
 impl SearchBar {
-    pub fn new(query: SharedString) -> Self {
+    pub fn new(query: String) -> Self {
         Self { query }
     }
 }
 
-const PLACEHOLDER: SharedString = SharedString::new_static("Search...");
+const PLACEHOLDER: &str = "Search...";
 
-impl RenderOnce for SearchBar {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let text = if self.query.is_empty() {
-            PLACEHOLDER
+impl<'a> From<SearchBar> for Element<'a, Message> {
+    fn from(bar: SearchBar) -> Self {
+        let text_ = if bar.query.is_empty() {
+            PLACEHOLDER.to_string()
         } else {
-            self.query
+            bar.query
         };
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap_2()
-            .h(px(ROW_HEIGHT))
-            .px_3()
-            .border_b_1()
-            .border_color(theme::SURFACE)
-            .child(div().child(text))
+        column![
+            container(text(text_))
+                .height(ROW_HEIGHT)
+                .width(Length::Fill)
+                .padding([0, 12])
+                .align_y(Vertical::Center),
+            // bottom border
+            container(space())
+                .width(Length::Fill)
+                .height(1)
+                .style(|_| container::background(theme::SURFACE)),
+        ]
+        .into()
     }
 }

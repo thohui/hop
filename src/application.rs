@@ -8,8 +8,8 @@ use std::{
 
 use anyhow::Context;
 use freedesktop_desktop_entry::DesktopEntry;
-use gpui::{App, RenderImage, SharedString};
-use image::{Frame, RgbaImage};
+use iced::widget::image::Handle;
+use image::RgbaImage;
 use resvg::{
     tiny_skia::{IntSize, Pixmap, Transform},
     usvg,
@@ -22,18 +22,18 @@ use crate::{
 
 const EMPTY_LOCALES: [&str; 0] = [];
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Application {
     /// Desktop entry id
     pub id: Arc<str>,
     /// Launch count
     pub launches: u32,
     /// Application name
-    pub name: SharedString,
+    pub name: Arc<str>,
     /// Icon identifier
     pub icon_name: Option<Arc<str>>,
     /// Icon decoded at display size
-    pub icon: Option<Arc<RenderImage>>,
+    pub icon: Option<Handle>,
     /// Executable arguments
     pub exec: Arc<[String]>,
 }
@@ -54,7 +54,7 @@ impl Application {
         })
     }
 
-    pub fn launch(&self, cx: &mut App) -> anyhow::Result<()> {
+    pub fn launch(&self) -> anyhow::Result<()> {
         let (program, args) = self.exec.split_first().context("empty exec")?;
         Command::new(program)
             .args(args)
@@ -66,7 +66,6 @@ impl Application {
         if let Err(e) = history::increment_launch_count(&self.id) {
             eprintln!("failed to record launch: {e}");
         }
-        cx.quit();
         Ok(())
     }
 }
@@ -133,8 +132,8 @@ pub fn resolve_icons(applications: &[Application]) -> Vec<Application> {
 
 const ICON_PIXELS: u32 = ICON_SIZE as u32 * 2;
 
-fn load_icon(path: &Path) -> Option<Arc<RenderImage>> {
-    let mut image = if path.extension().is_some_and(|ext| ext == "svg") {
+fn load_icon(path: &Path) -> Option<Handle> {
+    let image = if path.extension().is_some_and(|ext| ext == "svg") {
         rasterize_svg(path)?
     } else {
         image::open(path)
@@ -142,9 +141,7 @@ fn load_icon(path: &Path) -> Option<Arc<RenderImage>> {
             .thumbnail(ICON_PIXELS, ICON_PIXELS)
             .into_rgba8()
     };
-    // gpui expects BGRA, so we have to convert it
-    image.pixels_mut().for_each(|p| p.0.swap(0, 2));
-    Some(Arc::new(RenderImage::new([Frame::new(image)])))
+    Some(Handle::from_rgba(image.width(), image.height(), image.into_raw()))
 }
 
 /// Load and transform a `.svg` image to the defined pixel sizing.

@@ -1,13 +1,10 @@
-use std::{env, fs::File, path::PathBuf, sync::Arc};
+use std::{cell::Cell, env, fs::File, path::PathBuf, sync::Arc};
 
-use gpui::{
-    App, Bounds, WindowBounds, WindowKind, WindowOptions,
-    layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions},
-    point,
-    prelude::*,
-    px, size,
+use iced_layershell::{
+    application,
+    reexport::{Anchor, KeyboardInteractivity, Layer},
+    settings::{LayerShellSettings, Settings, StartMode},
 };
-use gpui_platform::application;
 
 use crate::launcher::{Launcher, WINDOW_WIDTH, window_height};
 
@@ -17,45 +14,40 @@ mod history;
 mod launcher;
 mod theme;
 
-fn main() {
+fn main() -> Result<(), iced_layershell::Error> {
     // only allow a single instance of hop
     let Some(_lock) = acquire_lock() else {
         eprintln!("hop is already running");
-        return;
+        return Ok(());
     };
 
-    application().run(move |cx: &mut App| {
-        let applications = Arc::new(application::load_applications());
-        let bounds = Bounds {
-            origin: point(px(0.), px(0.)),
-            size: size(px(WINDOW_WIDTH), px(window_height(applications.len()))),
-        };
+    let applications = Arc::new(application::load_applications());
+    let height = window_height(applications.len());
+    let applications = Cell::new(Some(applications));
 
-        cx.open_window(
-            WindowOptions {
-                titlebar: None,
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                app_id: Some("hop".into()),
-                kind: WindowKind::LayerShell(LayerShellOptions {
-                    namespace: "hop".into(),
-                    layer: Layer::Overlay,
-                    anchor: Anchor::empty(), // center on screen
-                    keyboard_interactivity: KeyboardInteractivity::Exclusive, // take all keyboard input when opened
-                    ..Default::default()
-                }),
-                inactive_frame_interval: None,
-                ..Default::default()
-            },
-            |window, cx| {
-                cx.new(|cx| {
-                    let launcher = Launcher::new(applications, cx);
-                    window.focus(launcher.focus_handle(), cx);
-                    launcher
-                })
-            },
-        )
-        .detach_and_log_err(cx);
-    });
+    application(
+        move || Launcher::new(applications.take().unwrap_or_default()),
+        || "hop".to_string(),
+        Launcher::update,
+        Launcher::view,
+    )
+    .style(Launcher::style)
+    .subscription(Launcher::subscription)
+    .settings(Settings {
+        layer_settings: LayerShellSettings {
+            size: Some((WINDOW_WIDTH as u32, height as u32)),
+            anchor: Anchor::empty(), // center on screen
+            layer: Layer::Overlay,
+            exclusive_zone: 0,
+            keyboard_interactivity: KeyboardInteractivity::Exclusive, // take all keyboard input when opened
+            start_mode: StartMode::Active,
+            ..Default::default()
+        },
+        // gpui's fallback for its default font
+        default_font: iced::Font::with_name("Adwaita Sans"),
+        ..Default::default()
+    })
+    .run()
 }
 
 pub fn acquire_lock() -> Option<File> {
