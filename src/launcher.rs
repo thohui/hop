@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{rc::Rc, sync::Arc};
 
 use gpui::{
     Context, FocusHandle, KeyDownEvent, ScrollStrategy, UniformListScrollHandle, Window, div,
@@ -7,7 +7,7 @@ use gpui::{
 
 use crate::{
     application::{Application, resolve_icons, search_applications},
-    components::{ApplicationList, ROW_HEIGHT, SearchBar},
+    components::{ApplicationList, OnRowClick, ROW_HEIGHT, SearchBar},
     theme,
 };
 
@@ -63,6 +63,15 @@ impl Launcher {
             .scroll_to_item(ix, ScrollStrategy::Nearest);
     }
 
+    fn launch(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if let Some(application) = self.filtered.get(ix) {
+            if let Err(e) = application.launch(cx) {
+                println!("error: {}", e);
+            }
+            cx.quit();
+        }
+    }
+
     fn on_query_changed(&mut self) {
         self.filtered = search_applications(&self.applications, &self.query);
         self.select(0);
@@ -75,6 +84,11 @@ impl Launcher {
 
 impl Render for Launcher {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let launcher = cx.weak_entity();
+        let on_click: OnRowClick = Rc::new(move |ix, _window, cx| {
+            launcher.update(cx, |this, cx| this.launch(ix, cx)).ok();
+        });
+
         div()
             .size_full()
             .flex()
@@ -93,15 +107,7 @@ impl Render for Launcher {
                         let last = this.filtered.len().saturating_sub(1);
                         this.select((this.selected + 1).min(last));
                     }
-                    LauncherAction::Execute => {
-                        if let Some(application) = this.filtered.get(this.selected) {
-                            if let Err(e) = application.launch(cx) {
-                                println!("error: {}", e);
-                            }
-                            cx.quit();
-                        }
-                        return;
-                    }
+                    LauncherAction::Execute => return this.launch(this.selected, cx),
                     LauncherAction::Backspace => {
                         this.query.pop();
                         this.on_query_changed();
@@ -118,6 +124,7 @@ impl Render for Launcher {
                 self.filtered.clone(),
                 self.selected,
                 self.scroll_handle.clone(),
+                on_click,
             ))
     }
 }
